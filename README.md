@@ -15,6 +15,7 @@ Dibangun dengan **Next.js 16 (App Router)**, **Supabase**, dan **verifikasi sidi
   - Aturan pulang cepat: sebelum 16.00 WIB wajib alasan dan menunggu ACC Admin.
 - Panel admin (`/admin`)
   - Data peserta, instansi, dan absensi.
+  - **Keterlambatan otomatis** untuk absen masuk setelah pukul 08.00 WIB.
   - Status sidik jari per peserta + tombol **Reset** sidik jari.
   - Verifikasi pulang cepat dan export CSV.
 - Rekap laporan (`/rekap`).
@@ -168,6 +169,18 @@ lokasi dicek otomatis di belakang layar.
   `lokasi_jarak_m` dan `lokasi_akurasi_m` ikut disimpan supaya admin bisa meninjau
   keanehan (mis. akurasi 5 m padahal di dalam gedung).
 - Fitur ini **tidak mengunci seluruh situs**, hanya mengesahkan absensi.
+
+## Keterlambatan
+
+Jam masuk normal adalah **08.00 WIB**. Absen masuk setelah itu otomatis diberi
+keterangan **"Terlambat N menit"**.
+
+- Dihitung per menit: `08:00:59` masih tepat waktu, `08:01` sudah terlambat 1 menit.
+- `status_masuk` tetap `hadir`; keterlambatan adalah status turunan dari `jam_masuk`,
+  jadi tidak perlu migrasi database dan berlaku juga untuk data lama.
+- Tampil di: panel admin (kolom **Keterlambatan** + ringkasan **Terlambat**), portal
+  peserta (ringkasan hari ini + riwayat), halaman Rekap, dan export CSV.
+- Batas jam bisa diubah di `lib/kehadiran.ts` (`BATAS_JAM_MASUK`).
 
 ## Integrasi Mesin Absensi Fisik
 

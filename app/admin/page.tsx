@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { hitungKeterlambatan } from '@/lib/kehadiran';
 
 // ---------- Helper ----------
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -144,6 +145,27 @@ const BadgePulang = ({ a }: { a: any }) => {
   }
 
   return <span className="badge badge-success">Hadir / Normal</span>;
+};
+
+// Keterlambatan masuk (lebih dari pukul 08.00)
+const BadgeKeterlambatan = ({ a }: { a: any }) => {
+  if (a.status_masuk !== 'hadir' || !a.jam_masuk) {
+    return (
+      <span style={{ color: 'var(--slate-400)', fontSize: '0.8rem' }}>-</span>
+    );
+  }
+
+  const keterlambatan = hitungKeterlambatan(a.jam_masuk);
+
+  if (!keterlambatan.terlambat) {
+    return <span className="badge badge-success">Tepat waktu</span>;
+  }
+
+  return (
+    <span className="badge badge-danger" title={`Masuk ${a.jam_masuk}`}>
+      <i className="fas fa-clock"></i> {keterlambatan.label}
+    </span>
+  );
 };
 
 type Tab =
@@ -808,6 +830,11 @@ export default function AdminPage() {
     sakit: rekapRows.filter((a) => a.status_masuk === 'sakit').length,
     izin: rekapRows.filter((a) => a.status_masuk === 'izin').length,
     cepat: rekapRows.filter((a) => a.status_pulang_cepat).length,
+    terlambat: rekapRows.filter(
+      (a) =>
+        a.status_masuk === 'hadir' &&
+        hitungKeterlambatan(a.jam_masuk).terlambat
+    ).length,
   };
 
   const setRentang = (hari: number | 'all') => {
@@ -841,6 +868,7 @@ export default function AdminPage() {
         'ID Absen',
         'Instansi Asal',
         'Jam Masuk',
+        'Keterlambatan',
         'Jam Pulang',
         'Status Kehadiran',
         'Status Pulang Cepat',
@@ -854,6 +882,9 @@ export default function AdminPage() {
         a.siswa?.nis || '-',
         a.sekolahNama,
         fmtJam(a.jam_masuk),
+        a.status_masuk === 'hadir'
+          ? hitungKeterlambatan(a.jam_masuk).label
+          : '-',
         fmtJam(a.jam_pulang),
         capitalize(a.status_masuk),
         a.status_pulang_cepat || '-',
@@ -1598,6 +1629,7 @@ export default function AdminPage() {
                 ['Sakit', ringkas.sakit, 'var(--warning)'],
                 ['Izin', ringkas.izin, 'var(--warning)'],
                 ['Pulang Cepat', ringkas.cepat, 'var(--danger)'],
+                ['Terlambat', ringkas.terlambat, 'var(--danger)'],
               ].map(([l, v, c]) => (
                 <div
                   key={l as string}
@@ -1642,6 +1674,7 @@ export default function AdminPage() {
                     <th>Peserta Magang</th>
                     <th>Asal Instansi</th>
                     <th>Masuk</th>
+                    <th>Keterlambatan</th>
                     <th>Pulang</th>
                     <th>Kehadiran</th>
                     <th>Status Pulang</th>
@@ -1654,7 +1687,7 @@ export default function AdminPage() {
                 <tbody>
                   {rekapRows.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="text-center">
+                      <td colSpan={11} className="text-center">
                         Belum ada data absensi untuk filter ini
                       </td>
                     </tr>
@@ -1671,6 +1704,10 @@ export default function AdminPage() {
 
                         <td style={nowrap}>
                           <code>{fmtJam(a.jam_masuk)}</code>
+                        </td>
+
+                        <td style={nowrap}>
+                          <BadgeKeterlambatan a={a} />
                         </td>
 
                         <td style={nowrap}>

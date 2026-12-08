@@ -7,6 +7,7 @@ import FingerprintAttendance from '@/components/fingerprint-attendance';
 import { supabase } from '@/lib/supabase';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { webauthnErrorMessage } from '@/lib/webauthnClient';
+import { hitungKeterlambatan } from '@/lib/kehadiran';
 
 // ---------- Helper waktu (waktu lokal perangkat, bukan UTC) ----------
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -430,6 +431,9 @@ export default function MagangPage() {
   const sudahMasuk = !!absenHariIni && absenHariIni.jam_masuk !== null;
   const sudahPulang = !!absenHariIni && absenHariIni.jam_pulang !== null;
   const statusIzinSakit = absenHariIni && ['sakit', 'izin'].includes(absenHariIni.status_masuk);
+  const keterlambatanMasuk = sudahMasuk
+    ? hitungKeterlambatan(absenHariIni.jam_masuk)
+    : null;
 
   // ======================= TAMPILAN DASHBOARD =======================
   return (
@@ -510,6 +514,11 @@ export default function MagangPage() {
                   <div style={{ fontSize: '1.1rem', fontWeight: 700, color: sudahMasuk ? '#15803d' : statusIzinSakit ? '#b45309' : '#94a3b8' }}>
                     {sudahMasuk ? fmtJam(absenHariIni.jam_masuk) : statusIzinSakit ? capitalize(absenHariIni.status_masuk) : 'Belum'}
                   </div>
+                  {keterlambatanMasuk?.terlambat && (
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#b91c1c', marginTop: '0.1rem' }}>
+                      {keterlambatanMasuk.label}
+                    </div>
+                  )}
                 </div>
                 <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '0.75rem', textAlign: 'center' }}>
                   <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Pulang hari ini</div>
@@ -641,7 +650,7 @@ export default function MagangPage() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ background: 'var(--bpn-navy, #0f2a4a)', color: '#ffffff' }}>
-                      {['Tanggal', 'Masuk', 'Pulang', 'Status'].map((h) => (
+                      {['Tanggal', 'Masuk', 'Pulang', 'Keterangan', 'Status'].map((h) => (
                         <th
                           key={h}
                           style={{
@@ -662,7 +671,7 @@ export default function MagangPage() {
                   <tbody>
                     {riwayatSaya.length === 0 ? (
                       <tr>
-                        <td colSpan={4} style={{ textAlign: 'center', padding: '2rem 1rem', color: '#94a3b8' }}>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: '2rem 1rem', color: '#94a3b8' }}>
                           Belum ada catatan absensi
                         </td>
                       </tr>
@@ -675,6 +684,21 @@ export default function MagangPage() {
                           </td>
                           <td style={{ ...nowrap, padding: '0.7rem 0.85rem', fontVariantNumeric: 'tabular-nums' }}>
                             {fmtJam(a.jam_pulang)}
+                          </td>
+                          <td style={{ ...nowrap, padding: '0.7rem 0.85rem' }}>
+                            {a.status_masuk === 'hadir' && a.jam_masuk ? (
+                              <span
+                                className={`badge badge-${
+                                  hitungKeterlambatan(a.jam_masuk).terlambat
+                                    ? 'danger'
+                                    : 'success'
+                                }`}
+                              >
+                                {hitungKeterlambatan(a.jam_masuk).label}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#94a3b8' }}>-</span>
+                            )}
                           </td>
                           <td style={{ ...nowrap, padding: '0.7rem 0.85rem' }}>
                             {a.status_pulang_cepat === 'pending' ? (

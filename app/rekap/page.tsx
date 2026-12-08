@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Sidebar from '@/components/sidebar';
 import { supabase } from '@/lib/supabase';
+import { hitungKeterlambatan } from '@/lib/kehadiran';
 
 interface AbsensiRecord {
   id: string;
@@ -79,13 +80,14 @@ export default function RekapLaporan() {
     }
 
     // Header CSV dengan pemisah titik koma (;)
-    const headers = ['ID Unik;Nama Peserta;Tanggal;Jam Masuk;Jam Pulang;Status Kehadiran;Status Pulang;Alasan Pulang Cepat'];
+    const headers = ['ID Unik;Nama Peserta;Tanggal;Jam Masuk;Keterlambatan;Jam Pulang;Status Kehadiran;Status Pulang;Alasan Pulang Cepat'];
     
     const rows = filteredData.map((item) => [
       `"${item.unique_id}"`,
       `"${item.nama}"`,
       `"${item.tanggal}"`,
       `"${item.jam_masuk || '-'}"`,
+      `"${hitungKeterlambatan(item.jam_masuk).label}"`,
       `"${item.jam_pulang || '-'}"`,
       `"${item.status}"`,
       `"${item.status_pulang || 'Selesai'}"`,
@@ -178,6 +180,7 @@ export default function RekapLaporan() {
                       <th>Nama Peserta</th>
                       <th>Tanggal</th>
                       <th>Jam Masuk</th>
+                      <th>Keterlambatan</th>
                       <th>Jam Pulang</th>
                       <th>Status Kehadiran</th>
                       <th>Status Pulang</th>
@@ -191,6 +194,19 @@ export default function RekapLaporan() {
                         <td>{item.nama}</td>
                         <td>{item.tanggal}</td>
                         <td><span className="badge badge-success">{item.jam_masuk}</span></td>
+                        <td>
+                          {(() => {
+                            const k = hitungKeterlambatan(item.jam_masuk);
+                            if (!item.jam_masuk) {
+                              return <span style={{ color: 'var(--slate-400)' }}>-</span>;
+                            }
+                            return (
+                              <span className={`badge ${k.terlambat ? 'badge-danger' : 'badge-success'}`}>
+                                {k.label}
+                              </span>
+                            );
+                          })()}
+                        </td>
                         <td>
                           {item.jam_pulang ? (
                             <span className="badge badge-warning">{item.jam_pulang}</span>

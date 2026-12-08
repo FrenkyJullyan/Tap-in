@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { hitungKeterlambatan } from './kehadiran';
 
 const TIMEZONE = 'Asia/Jakarta';
 
@@ -98,11 +99,17 @@ export async function processFingerprintAttendance(
 
     if (insertError) throw insertError;
 
+    const keterlambatan = hitungKeterlambatan(now.jam);
+
     return {
       action: 'masuk',
       jam: now.jam,
       tanggal: now.tanggal,
-      message: `Absen masuk tercatat pukul ${now.jam} WIB. Sidik jari terverifikasi.`,
+      message:
+        `Absen masuk tercatat pukul ${now.jam} WIB. Sidik jari terverifikasi.` +
+        (keterlambatan.terlambat
+          ? ` Anda terlambat ${keterlambatan.menit} menit (batas 08.00 WIB).`
+          : ''),
     };
   }
 

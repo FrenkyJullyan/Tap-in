@@ -125,7 +125,8 @@ app/
   akses/page.tsx                    # halaman "Akses Dibatasi" (luar kantor)
 components/
   fingerprint-attendance.tsx        # UI daftar & scan sidik jari
-proxy.ts                            # pembatas akses berbasis IP kantor
+netlify/
+  edge-functions/office-only.ts     # pembatas akses berbasis IP kantor
 lib/
   webauthn.ts                       # konfigurasi RP, cookie challenge, HMAC
   attendance.ts                     # logika masuk/pulang (WIB)
@@ -138,8 +139,13 @@ supabase/
 ## Batasan Akses Jaringan Kantor
 
 Aplikasi bisa dibatasi agar **hanya dapat dibuka dari jaringan kantor** menggunakan
-pemeriksaan **IP publik**. Implementasinya ada di `proxy.ts` (di Next.js 16,
-`middleware` sudah diganti nama menjadi `proxy`).
+pemeriksaan **IP publik**. Implementasinya ada di `netlify/edge-functions/office-only.ts`
+(Netlify Edge Function).
+
+> Kenapa bukan `middleware.ts` / `proxy.ts`? Next.js 16 menjalankan keduanya di
+> runtime Node.js, dan sampai sekarang `@netlify/plugin-nextjs` masih punya bug
+> packaging untuk middleware Node.js. Edge Function Netlify berjalan di luar
+> runtime Next.js, jadi aman untuk build Netlify.
 
 ### Cara mengaktifkan
 
@@ -172,14 +178,18 @@ OFFICE_ALLOWED_IPS=103.20.30.40
 | IP di luar daftar | Dialihkan ke `/akses` (menampilkan IP pengguna) |
 | `/akses` | Selalu bisa dibuka, termasuk dari luar kantor |
 | Aset statis (`_next/static`, gambar, CSS) | Tidak diperiksa |
-| Development (`next dev`) dari localhost | Selalu diizinkan |
+| Development (`next dev`) | Tidak diperiksa (Edge Function tidak jalan) |
+| `npx netlify dev` | Diperiksa (Edge Function jalan) |
 
 ### Catatan penting
 
-- Deteksi memakai header IP dari platform hosting (`cf-connecting-ip`,
-  `x-real-ip`, `x-forwarded-for`, `x-vercel-forwarded-for`, dll). Di Vercel/Cloudflare
-  header ini diisi otomatis dan tidak bisa dipalsukan pengguna. Di VPS/Nginx,
-  pastikan `X-Real-IP`/`X-Forwarded-For` diisi oleh reverse proxy.
+- IP klien diambil dari `context.ip` milik Netlify Edge Functions, jadi tidak bisa
+  dipalsukan lewat header `X-Forwarded-For`.
+- Di Netlify, pastikan environment variable `OFFICE_ONLY` dan `OFFICE_ALLOWED_IPS`
+  tersedia untuk **semua scope** (atau minimal scope **Functions**), karena Edge
+  Function membacanya saat runtime.
+- Untuk mencoba secara lokal, jalankan `npx netlify dev` (bukan `npm run dev`),
+  karena `next dev` tidak menjalankan Edge Function.
 - Semua perangkat di Wi-Fi kantor biasanya berbagi **satu IP publik**, jadi cukup
   daftarkan IP kantor saja — tidak perlu IP tiap laptop/HP.
 - Peserta yang memakai **data seluler** atau **VPN pribadi** akan dianggap di luar

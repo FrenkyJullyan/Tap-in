@@ -27,6 +27,25 @@ export function getJakartaNow() {
 
 export type AttendanceAction = 'masuk' | 'pulang' | 'lengkap' | 'izin_sakit' | 'butuh_alasan';
 
+export type LokasiAbsen = {
+  lat: number;
+  lng: number;
+  akurasi?: number | null;
+  jarak?: number | null;
+};
+
+/** Kolom lokasi yang disimpan pada absensi (untuk audit admin). */
+function kolomLokasi(lokasi?: LokasiAbsen | null) {
+  if (!lokasi) return {};
+
+  return {
+    lokasi_lat: lokasi.lat,
+    lokasi_lng: lokasi.lng,
+    lokasi_akurasi_m: lokasi.akurasi ?? null,
+    lokasi_jarak_m: lokasi.jarak ?? null,
+  };
+}
+
 export type AttendanceResult = {
   action: AttendanceAction;
   jam: string;
@@ -45,7 +64,8 @@ export type AttendanceResult = {
 export async function processFingerprintAttendance(
   db: SupabaseClient,
   siswa: { id: number; id_sekolah: number; nama: string },
-  alasanPulang?: string | null
+  alasanPulang?: string | null,
+  lokasi?: LokasiAbsen | null
 ): Promise<AttendanceResult> {
   const now = getJakartaNow();
 
@@ -72,6 +92,7 @@ export async function processFingerprintAttendance(
         keterangan: null,
         dokumen_perizinan: null,
         sumber: 'sidik_jari',
+        ...kolomLokasi(lokasi),
       },
     ]);
 
@@ -118,6 +139,7 @@ export async function processFingerprintAttendance(
         alasan_pulang_cepat: pulangCepat ? alasan : null,
         status_pulang_cepat: pulangCepat ? 'pending' : null,
         sumber: 'sidik_jari',
+        ...kolomLokasi(lokasi),
       })
       .eq('id', existing.id);
 

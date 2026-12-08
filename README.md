@@ -10,6 +10,7 @@ Dibangun dengan **Next.js 16 (App Router)**, **Supabase**, dan **verifikasi sidi
   - Login manual dengan Nomor ID Absensi untuk pendaftaran pertama.
   - **Pendaftaran sidik jari** sekali per perangkat.
   - **Absen masuk & pulang dengan sidik jari** (sensor biometrik perangkat).
+  - **Absen dibatasi area kantor (GPS)** — lokasi dicek otomatis, tanpa langkah tambahan.
   - Pengajuan sakit/izin dengan lampiran dokumen (tetap manual).
   - Aturan pulang cepat: sebelum 16.00 WIB wajib alasan dan menunggu ACC Admin.
 - Panel admin (`/admin`)
@@ -119,22 +120,62 @@ app/
     register/options/route.ts       # opsi pendaftaran (challenge)
     register/verify/route.ts        # verifikasi & simpan kredensial
     authenticate/options/route.ts   # opsi verifikasi absen
-    authenticate/verify/route.ts    # verifikasi + catat absensi
+    authenticate/verify/route.ts    # verifikasi + cek lokasi + catat absensi
+  api/lokasi/route.ts               # info publik status geofence
   magang/page.tsx                   # portal peserta (absensi sidik jari)
-  admin/page.tsx                    # panel admin + status/reset sidik jari
+  admin/page.tsx                    # panel admin + status sidik jari + lokasi kantor
   akses/page.tsx                    # halaman "Akses Dibatasi" (luar kantor)
 components/
-  fingerprint-attendance.tsx        # UI daftar & scan sidik jari
+  fingerprint-attendance.tsx        # UI daftar & scan sidik jari + cek lokasi
 netlify/
   edge-functions/office-only.ts     # pembatas akses berbasis IP kantor
 lib/
+  geofence.ts                       # cek jarak ke titik kantor (Haversine)
   webauthn.ts                       # konfigurasi RP, cookie challenge, HMAC
   attendance.ts                     # logika masuk/pulang (WIB)
   siswaServer.ts                    # pencarian peserta by NIS
   supabaseServer.ts                 # Supabase client server-side
 supabase/
   fingerprint.sql                   # migrasi tabel sidik jari
+  lokasi-kantor.sql                 # migrasi lokasi kantor (geofence)
 ```
+
+## Pembatasan Lokasi Absensi (GPS / Geofence)
+
+Absensi bisa dibatasi agar **hanya sah dilakukan di area kantor**, tanpa perlu
+mengatur IP atau jaringan. Peserta cukup menekan tombol sidik jari seperti biasa;
+lokasi dicek otomatis di belakang layar.
+
+### Setup
+
+1. Jalankan `supabase/lokasi-kantor.sql` di Supabase SQL Editor (membuat tabel
+   `pengaturan` + kolom lokasi di `absensi`).
+2. Login ke `/admin` → tab **Lokasi Kantor**.
+3. Dari HP/laptop yang berada **di kantor**, tekan **Gunakan Lokasi Perangkat Ini**,
+   lalu **Simpan Lokasi** (radius default 250 m).
+4. Selesai. Absen di luar radius akan ditolak dengan pesan jaraknya.
+
+### Perilaku
+
+| Kondisi | Hasil |
+| --- | --- |
+| Admin belum mengatur lokasi | Pengecekan dilewati (semua bisa absen) |
+| Peserta di dalam radius | Absen lanjut normal |
+| Peserta di luar radius | Ditolak + info jarak (mis. "± 1.240 m dari titik kantor") |
+| GPS mati / izin lokasi ditolak | Absen ditolak + panduan mengaktifkan lokasi |
+| Akurasi GPS sangat buruk (> 500 m) | Ditolak, diminta menunggu GPS terkunci |
+| Lokasi & jarak absen | Disimpan dan tampil di kolom **Lokasi** pada Data Absensi |
+
+### Catatan penting
+
+- Browser hanya mengizinkan lokasi pada **HTTPS** atau `localhost` (Netlify sudah HTTPS).
+- Izin lokasi muncul sekali; setelah diizinkan, pengecekan berjalan otomatis.
+- Di dalam gedung, akurasi GPS HP biasanya 10–50 m. Radius 150–300 m aman.
+- Fake GPS / mock location masih bisa mengakali pengecekan ini. Karena itu
+  `lokasi_jarak_m` dan `lokasi_akurasi_m` ikut disimpan supaya admin bisa meninjau
+  keanehan (mis. akurasi 5 m padahal di dalam gedung).
+- Fitur ini **tidak mengunci seluruh situs**, hanya mengesahkan absensi. Untuk
+  mengunci seluruh akses situs, gunakan bagian *Batasan Akses Jaringan Kantor*.
 
 ## Batasan Akses Jaringan Kantor
 

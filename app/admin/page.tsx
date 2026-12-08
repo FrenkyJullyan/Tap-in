@@ -150,6 +150,7 @@ type Tab =
   | 'verifikasi'
   | 'peserta'
   | 'absensi'
+  | 'lokasi'
   | 'registrasi'
   | 'instansi';
 
@@ -169,6 +170,13 @@ export default function AdminPage() {
   const [absensiList, setAbsensiList] = useState<any[]>([]);
   const [kredensialList, setKredensialList] = useState<any[]>([]);
   const [todayDate, setTodayDate] = useState('');
+
+  // Lokasi kantor (geofence absensi)
+  const [kantorLat, setKantorLat] = useState('');
+  const [kantorLng, setKantorLng] = useState('');
+  const [kantorRadius, setKantorRadius] = useState('250');
+  const [lokasiInfo, setLokasiInfo] = useState('');
+  const [lokasiLoading, setLokasiLoading] = useState(false);
 
   // State Form Input
   const [namaSekolahBaru, setNamaSekolahBaru] = useState('');
@@ -242,6 +250,41 @@ export default function AdminPage() {
 
     return () => {
       supabase.removeChannel(channel);
+    };
+  }, [isAdminLoggedIn]);
+
+  // Muat pengaturan lokasi kantor (geofence)
+  useEffect(() => {
+    if (!isAdminLoggedIn) return;
+
+    let mounted = true;
+
+    supabase
+      .from('pengaturan')
+      .select('kantor_lat, kantor_lng, radius_m')
+      .eq('id', 1)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!mounted) return;
+
+        if (error) {
+          setLokasiInfo(
+            'Gagal memuat lokasi: ' +
+              error.message +
+              '. Pastikan file supabase/lokasi-kantor.sql sudah dijalankan.'
+          );
+          return;
+        }
+
+        if (data?.kantor_lat != null && data?.kantor_lng != null) {
+          setKantorLat(String(data.kantor_lat));
+          setKantorLng(String(data.kantor_lng));
+          setKantorRadius(String(data.radius_m ?? 250));
+        }
+      });
+
+    return () => {
+      mounted = false;
     };
   }, [isAdminLoggedIn]);
 
@@ -349,6 +392,119 @@ export default function AdminPage() {
     setUsername('');
     setPassword('');
     setTab('verifikasi');
+  };
+
+  // Lokasi kantor: ambil koordinat dari perangkat admin
+  const handleGunakanLokasiSaya = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLokasiInfo('Perangkat ini tidak mendukung deteksi lokasi.');
+      return;
+    }
+
+    setLokasiLoading(true);
+    setLokasiInfo('');
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setKantorLat(pos.coords.latitude.toFixed(6));
+        setKantorLng(pos.coords.longitude.toFixed(6));
+        setLokasiInfo(
+          `Lokasi perangkat terdeteksi (akurasi ± ${Math.round(
+            pos.coords.accuracy
+          )} m). Tekan Simpan untuk menjadikannya titik kantor.`
+        );
+        setLokasiLoading(false);
+      },
+      () => {
+        setLokasiInfo(
+          'Gagal mendeteksi lokasi. Aktifkan izin lokasi di browser lalu coba lagi.'
+        );
+        setLokasiLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+  };
+
+  const handleSimpanLokasi = async () => {
+    const lat = Number(kantorLat);
+    const lng = Number(kantorLng);
+    const radius = Number(kantorRadius);
+
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      setLokasiInfo('Latitude tidak valid (harus -90 sampai 90).');
+      return;
+    }
+
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setLokasiInfo('Longitude tidak valid (harus -180 sampai 180).');
+      return;
+    }
+
+    if (!Number.isFinite(radius) || radius < 20 || radius > 5000) {
+      setLokasiInfo('Radius harus antara 20 dan 5000 meter.');
+      return;
+    }
+
+    setLokasiLoading(true);
+    setLokasiInfo('');
+
+    const { error } = await supabase.from('pengaturan').upsert({
+      id: 1,
+      kantor_lat: lat,
+      kantor_lng: lng,
+      radius_m: Math.round(radius),
+      updated_at: new Date().toISOString(),
+    });
+
+    setLokasiLoading(false);
+
+    if (error) {
+      setLokasiInfo(
+        'Gagal menyimpan: ' +
+          error.message +
+          '. Pastikan file supabase/lokasi-kantor.sql sudah dijalankan dan Anda login sebagai admin.'
+      );
+      return;
+    }
+
+    setLokasiInfo(
+      'Lokasi kantor berhasil disimpan. Absensi sekarang dicek terhadap area ini.'
+    );
+  };
+
+  const handleNonaktifkanLokasi = async () => {
+    if (
+      !confirm(
+        'Matikan pembatasan lokasi? Peserta bisa absen dari mana saja. Lanjutkan?'
+      )
+    ) {
+      return;
+    }
+
+    setLokasiLoading(true);
+    setLokasiInfo('');
+
+    const { error } = await supabase
+      .from('pengaturan')
+      .update({
+        kantor_lat: null,
+        kantor_lng: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 1);
+
+    setLokasiLoading(false);
+
+    if (error) {
+      setLokasiInfo('Gagal menonaktifkan lokasi: ' + error.message);
+      return;
+    }
+
+    setKantorLat('');
+    setKantorLng('');
+    setLokasiInfo(
+      'Pembatasan lokasi dinonaktifkan. Absensi tidak lagi dicek terhadap area kantor.'
+    );
   };
 
   // Membuka dokumen izin/sakit dari Supabase Storage
@@ -807,6 +963,7 @@ export default function AdminPage() {
     },
     { id: 'peserta', label: 'Daftar Peserta', icon: 'fa-address-book' },
     { id: 'absensi', label: 'Data Absensi', icon: 'fa-file-export' },
+    { id: 'lokasi', label: 'Lokasi Kantor', icon: 'fa-location-dot' },
     {
       id: 'registrasi',
       label: 'Registrasi Peserta',
@@ -1488,6 +1645,7 @@ export default function AdminPage() {
                     <th>Pulang</th>
                     <th>Kehadiran</th>
                     <th>Status Pulang</th>
+                    <th>Lokasi</th>
                     <th>Keterangan</th>
                     <th>Dokumen Izin/Sakit</th>
                   </tr>
@@ -1496,7 +1654,7 @@ export default function AdminPage() {
                 <tbody>
                   {rekapRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="text-center">
+                      <td colSpan={10} className="text-center">
                         Belum ada data absensi untuk filter ini
                       </td>
                     </tr>
@@ -1533,6 +1691,34 @@ export default function AdminPage() {
 
                         <td style={nowrap}>
                           <BadgePulang a={a} />
+                        </td>
+
+                        {/* Kolom lokasi absen (geofence) */}
+                        <td style={nowrap}>
+                          {a.lokasi_jarak_m == null ? (
+                            <span
+                              style={{
+                                color: 'var(--slate-400)',
+                                fontSize: '0.8rem',
+                              }}
+                            >
+                              -
+                            </span>
+                          ) : (
+                            <span
+                              className="badge badge-success"
+                              title={
+                                a.lokasi_akurasi_m
+                                  ? `Akurasi GPS ± ${Math.round(
+                                      a.lokasi_akurasi_m
+                                    )} m`
+                                  : undefined
+                              }
+                            >
+                              <i className="fas fa-location-dot"></i>{' '}
+                              {Math.round(a.lokasi_jarak_m)} m
+                            </span>
+                          )}
                         </td>
 
                         {/* Kolom keterangan izin/sakit */}
@@ -1576,6 +1762,151 @@ export default function AdminPage() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {/* ================= LOKASI KANTOR (GEOFENCE) ================= */}
+        {tab === 'lokasi' && (
+          <div style={{ maxWidth: 720, margin: '0 auto' }}>
+            <div className="card animated-fade-in">
+              <div className="card-header">
+                <h3>
+                  <i className="fas fa-location-dot"></i> Lokasi Kantor
+                </h3>
+              </div>
+
+              <p
+                style={{
+                  fontSize: '0.85rem',
+                  color: '#475569',
+                  lineHeight: 1.6,
+                  marginBottom: '1rem',
+                }}
+              >
+                Tentukan titik kantor dan radiusnya. Peserta <strong>hanya bisa
+                absen</strong> ketika HP mereka berada di dalam radius tersebut.
+                Lokasi dicek otomatis saat mereka menekan tombol sidik jari.
+              </p>
+
+              <div
+                className="flex gap-2"
+                style={{ flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '0.9rem' }}
+              >
+                <Field label="Latitude">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={kantorLat}
+                    onChange={(e) => setKantorLat(e.target.value)}
+                    placeholder="-6.571234"
+                    style={{ ...ctl, minWidth: 160 }}
+                  />
+                </Field>
+
+                <Field label="Longitude">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={kantorLng}
+                    onChange={(e) => setKantorLng(e.target.value)}
+                    placeholder="107.758456"
+                    style={{ ...ctl, minWidth: 160 }}
+                  />
+                </Field>
+
+                <Field label="Radius (meter)">
+                  <input
+                    type="number"
+                    min={20}
+                    max={5000}
+                    value={kantorRadius}
+                    onChange={(e) => setKantorRadius(e.target.value)}
+                    style={{ ...ctl, minWidth: 120 }}
+                  />
+                </Field>
+              </div>
+
+              <div
+                className="flex gap-2"
+                style={{ flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.9rem' }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleGunakanLokasiSaya}
+                  disabled={lokasiLoading}
+                >
+                  <i className="fas fa-crosshairs"></i> Gunakan Lokasi Perangkat
+                  Ini
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSimpanLokasi}
+                  disabled={lokasiLoading}
+                >
+                  <i className="fas fa-floppy-disk"></i>{' '}
+                  {lokasiLoading ? 'Menyimpan...' : 'Simpan Lokasi'}
+                </button>
+
+                {kantorLat && kantorLng && (
+                  <a
+                    className="btn btn-outline btn-sm"
+                    href={`https://maps.google.com/?q=${encodeURIComponent(
+                      `${kantorLat},${kantorLng}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <i className="fas fa-map"></i> Lihat di Maps
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleNonaktifkanLokasi}
+                  disabled={lokasiLoading}
+                >
+                  <i className="fas fa-location-crosshairs"></i> Nonaktifkan
+                </button>
+              </div>
+
+              {lokasiInfo && (
+                <div
+                  style={{
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: 10,
+                    padding: '0.7rem 0.85rem',
+                    fontSize: '0.8rem',
+                    color: '#334155',
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <i className="fas fa-circle-info"></i> {lokasiInfo}
+                </div>
+              )}
+
+              <div
+                style={{
+                  marginTop: '1rem',
+                  padding: '0.75rem 0.9rem',
+                  background: '#fffbeb',
+                  border: '1px solid #fcd34d',
+                  borderRadius: 10,
+                  fontSize: '0.78rem',
+                  color: '#92400e',
+                  lineHeight: 1.6,
+                }}
+              >
+                <strong>Tips:</strong> buka panel admin dari HP/laptop yang
+                berada <strong>di kantor</strong>, lalu tekan
+                <em> Gunakan Lokasi Perangkat Ini</em> agar titik kantor akurat.
+                Radius 150–300 m biasanya cukup untuk satu gedung.
+              </div>
             </div>
           </div>
         )}

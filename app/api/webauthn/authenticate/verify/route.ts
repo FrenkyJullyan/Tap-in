@@ -8,6 +8,7 @@ import {
   readChallengeCookie,
 } from '@/lib/webauthn';
 import { processFingerprintAttendance } from '@/lib/attendance';
+import { cekLokasiAbsen, validasiKoordinat } from '@/lib/geofence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -104,12 +105,37 @@ export async function POST(request: Request) {
       })
       .eq('id', credential.id);
 
+    // Cek area kantor (geofence) sebelum absensi dicatat.
+    const lokasiCheck = await cekLokasiAbsen(db, body?.lokasi);
+
+    if (!lokasiCheck.ok) {
+      return NextResponse.json(
+        {
+          error: lokasiCheck.error,
+          needLocation: true,
+          jarak: lokasiCheck.jarak,
+          radius: lokasiCheck.radius,
+        },
+        { status: 403 }
+      );
+    }
+
     await clearChallengeCookie();
+
+    const lokasiInput = validasiKoordinat(body?.lokasi);
 
     const attendance = await processFingerprintAttendance(
       db,
       found.siswa,
-      body?.alasanPulang
+      body?.alasanPulang,
+      lokasiInput
+        ? {
+            lat: lokasiInput.lat,
+            lng: lokasiInput.lng,
+            akurasi: lokasiInput.akurasi ?? null,
+            jarak: lokasiCheck.jarak,
+          }
+        : null
     );
 
     return NextResponse.json({

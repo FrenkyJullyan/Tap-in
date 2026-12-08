@@ -17,6 +17,55 @@ type Props = {
 
 type Feedback = { type: 'success' | 'error' | 'info'; text: string } | null;
 
+type LokasiBrowser = { lat: number; lng: number; accuracy?: number };
+
+/** Minta lokasi perangkat untuk pengecekan area kantor. */
+function ambilLokasi(): Promise<LokasiBrowser> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Perangkat ini tidak mendukung deteksi lokasi.'));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Number.isFinite(pos.coords.accuracy)
+            ? pos.coords.accuracy
+            : undefined,
+        }),
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          reject(
+            new Error(
+              'Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini di pengaturan browser, lalu coba lagi.'
+            )
+          );
+          return;
+        }
+
+        if (err.code === err.POSITION_UNAVAILABLE) {
+          reject(
+            new Error(
+              'Lokasi tidak tersedia. Aktifkan GPS/lokasi perangkat, lalu coba lagi.'
+            )
+          );
+          return;
+        }
+
+        reject(
+          new Error(
+            'Gagal mendeteksi lokasi (waktu habis). Coba lagi di area yang lebih terbuka.'
+          )
+        );
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }
+    );
+  });
+}
+
 export default function FingerprintAttendance({
   nis,
   absenHariIni,
@@ -31,6 +80,8 @@ export default function FingerprintAttendance({
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [showReason, setShowReason] = useState(false);
   const [alasan, setAlasan] = useState('');
+  const [lokasiAktif, setLokasiAktif] = useState(false);
+  const [radiusLokasi, setRadiusLokasi] = useState<number | null>(null);
 
   const sudahMasuk = !!absenHariIni?.jam_masuk;
   const sudahPulang = !!absenHariIni?.jam_pulang;
@@ -44,8 +95,7 @@ export default function FingerprintAttendance({
       ? 'pulang'
       : 'selesai';
 
-  const refreshStatus = useCallback(async () => {
-    const res = await fetch(
+  const refreshStatus = useCallback(async () => {    const res = await fetch(
       `/api/webauthn/status?nis=${encodeURIComponent(nis)}`,
       { cache: 'no-store' }
     );
@@ -78,6 +128,25 @@ export default function FingerprintAttendance({
       alive = false;
     };
   }, [refreshStatus]);
+
+  useEffect(() => {
+    let alive = true;
+
+    fetch('/api/lokasi', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!alive) return;
+        setLokasiAktif(!!data?.aktif);
+        setRadiusLokasi(Number(data?.radius) || null);
+      })
+      .catch(() => {
+        // Info lokasi opsional; jangan ganggu tampilan.
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const handleRegister = async () => {
     if (!supported || busy) return;
@@ -136,6 +205,12 @@ export default function FingerprintAttendance({
     setFeedback(null);
 
     try {
+      let lokasi: LokasiBrowser | null = null;
+
+      if (lokasiAktif) {
+        lokasi = await ambilLokasi();
+      }
+
       const optRes = await fetch('/api/webauthn/authenticate/options', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -167,6 +242,7 @@ export default function FingerprintAttendance({
           nis,
           response: authResponse,
           alasanPulang: alasanPulang?.trim() || null,
+          lokasi,
         }),
       });
       const verData = await verRes.json().catch(() => ({}));
@@ -364,6 +440,25 @@ export default function FingerprintAttendance({
           <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
             Sensor sidik jari / biometrik perangkat akan terbuka otomatis.
           </p>
+
+          {lokasiAktif && (
+            <p
+              style={{
+                fontSize: '0.75rem',
+                color: '#475569',
+                marginTop: '0.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.35rem',
+              }}
+            >
+              <i className="fas fa-location-dot" style={{ color: '#b45309' }}></i>
+              Absen hanya bisa di area kantor
+              {radiusLokasi ? ` (radius ± ${radiusLokasi} m)` : ''}. Lokasi dicek
+              otomatis.
+            </p>
+          )}
 
           <button
             type="button"

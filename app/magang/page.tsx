@@ -3,7 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/sidebar';
+import FingerprintAttendance from '@/components/fingerprint-attendance';
 import { supabase } from '@/lib/supabase';
+import { startAuthentication } from '@simplewebauthn/browser';
+import { webauthnErrorMessage } from '@/lib/webauthnClient';
 
 // ---------- Helper waktu (waktu lokal perangkat, bukan UTC) ----------
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -66,10 +69,7 @@ export default function MagangPage() {
   const [absenHariIni, setAbsenHariIni] = useState<any>(null);
   const [pesanSukses, setPesanSukses] = useState('');
   const [loading, setLoading] = useState(false);
-
-  // State untuk form alasan pulang cepat
-  const [showAlasanModal, setShowAlasanModal] = useState(false);
-  const [alasanText, setAlasanText] = useState('');
+  const [fpLoginLoading, setFpLoginLoading] = useState(false);
 
   useEffect(() => {
     const tick = () => {
@@ -124,6 +124,49 @@ export default function MagangPage() {
     setSiswaData(siswa);
     setSekolahNama(sek?.nama || 'Tidak diketahui');
     await fetchAbsensiData(siswa.id);
+  };
+
+  const handleLoginSidikJari = async () => {
+    if (fpLoginLoading) return;
+
+    setErrorMsg('');
+    setPesanSukses('');
+    setFpLoginLoading(true);
+
+    try {
+      const optRes = await fetch('/api/webauthn/login/options', {
+        method: 'POST',
+      });
+      const options = await optRes.json().catch(() => ({}));
+
+      if (!optRes.ok) {
+        throw new Error(options.error || 'Gagal memulai login sidik jari.');
+      }
+
+      const authResponse = await startAuthentication({ optionsJSON: options });
+
+      const verRes = await fetch('/api/webauthn/login/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response: authResponse }),
+      });
+      const data = await verRes.json().catch(() => ({}));
+
+      if (!verRes.ok) {
+        throw new Error(data.error || 'Login sidik jari gagal.');
+      }
+
+      setSiswaData(data.siswa);
+      setSekolahNama(data.sekolahNama || 'Tidak diketahui');
+      setNisInput(data.siswa?.nis || '');
+      await fetchAbsensiData(Number(data.siswa.id));
+    } catch (error: any) {
+      setErrorMsg(
+        webauthnErrorMessage(error, 'Login dengan sidik jari gagal.')
+      );
+    } finally {
+      setFpLoginLoading(false);
+    }
   };
 
   const fetchAbsensiData = async (siswaId: number) => {
@@ -213,46 +256,6 @@ export default function MagangPage() {
     }
   };
 
-  // Tombol Absen Pulang ditekan
-  const triggerAbsenPulang = () => {
-    if (new Date().getHours() < 16) {
-      setShowAlasanModal(true); // sebelum 16:00 wajib isi alasan
-    } else {
-      processAbsenPulang('');
-    }
-  };
-
-  const processAbsenPulang = async (alasan: string) => {
-    if (loading || !absenHariIni?.id) return;
-    setLoading(true);
-
-    const isPulangCepat = new Date().getHours() < 16;
-
-    const { error } = await supabase
-      .from('absensi')
-      .update({
-        jam_pulang: getJamLokal(),
-        status_pulang: 'hadir',
-        alasan_pulang_cepat: isPulangCepat ? alasan : null,
-        status_pulang_cepat: isPulangCepat ? 'pending' : null,
-      })
-      .eq('id', absenHariIni.id);
-
-    if (error) {
-      alert('Gagal melakukan absen pulang: ' + error.message);
-    } else {
-      setShowAlasanModal(false);
-      setAlasanText('');
-      setPesanSukses(
-        isPulangCepat
-          ? 'Permintaan pulang cepat dikirim. Menunggu persetujuan Admin/Pembimbing.'
-          : 'Absen pulang terekam. Terima kasih atas dedikasi hari ini!'
-      );
-      await fetchAbsensiData(siswaData.id);
-    }
-    setLoading(false);
-  };
-
   const handleLogout = () => {
     setSiswaData(null);
     setAbsenHariIni(null);
@@ -260,8 +263,6 @@ export default function MagangPage() {
     setNisInput('');
     setPesanSukses('');
     setErrorMsg('');
-    setShowAlasanModal(false);
-    setAlasanText('');
   };
 
   // ======================= TAMPILAN LOGIN =======================
@@ -303,7 +304,7 @@ export default function MagangPage() {
             <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--bpn-navy, #0f2a4a)', marginBottom: '0.25rem' }}>
               Portal Peserta Magang
             </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Masukkan Nomor ID Absensi Anda untuk mulai</p>
+            <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Masuk dengan sidik jari, atau gunakan Nomor ID Absensi</p>
           </div>
 
           {errorMsg && (
@@ -311,6 +312,70 @@ export default function MagangPage() {
               <i className="fas fa-exclamation-circle"></i> {errorMsg}
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleLoginSidikJari}
+            disabled={fpLoginLoading}
+            style={{
+              width: '100%',
+              padding: '0.95rem',
+              borderRadius: '12px',
+              border: '2px solid rgba(234, 179, 8, 0.65)',
+              background:
+                'linear-gradient(135deg, var(--bpn-navy, #0f2942), var(--bpn-navy-dark, #091a2b))',
+              color: '#ffffff',
+              fontWeight: 800,
+              fontSize: '0.95rem',
+              cursor: fpLoginLoading ? 'wait' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.6rem',
+            }}
+          >
+            <i
+              className="fa-solid fa-fingerprint"
+              style={{ color: 'var(--bpn-gold, #eab308)', fontSize: '1.35rem' }}
+            ></i>
+            {fpLoginLoading ? 'Menunggu sidik jari...' : 'Masuk dengan Sidik Jari'}
+          </button>
+
+          <p
+            style={{
+              fontSize: '0.75rem',
+              color: '#94a3b8',
+              textAlign: 'center',
+              marginTop: '0.55rem',
+              lineHeight: 1.45,
+            }}
+          >
+            Belum pernah mendaftar? Masuk dengan ID di bawah, lalu daftarkan
+            sidik jari di dalam portal.
+          </p>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              margin: '1.1rem 0 1rem',
+            }}
+          >
+            <div style={{ flex: 1, height: 1, background: '#e2e8f0' }} />
+            <span
+              style={{
+                fontSize: '0.7rem',
+                color: '#94a3b8',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              ATAU MASUK DENGAN ID
+            </span>
+            <div style={{ flex: 1, height: 1, background: '#e2e8f0' }} />
+          </div>
 
           <div className="form-group">
             <label style={{ fontWeight: 700, color: 'var(--bpn-navy, #0f2a4a)' }}>
@@ -329,6 +394,27 @@ export default function MagangPage() {
           <button className="btn btn-primary btn-full" onClick={handleLogin} style={{ marginTop: '0.5rem', fontWeight: 700 }}>
             <i className="fas fa-sign-in-alt"></i> Masuk Ke Portal
           </button>
+
+          <div
+            style={{
+              marginTop: '0.85rem',
+              padding: '0.7rem 0.85rem',
+              background: 'rgba(15, 41, 66, 0.05)',
+              border: '1px solid rgba(15, 41, 66, 0.12)',
+              borderRadius: '10px',
+              fontSize: '0.78rem',
+              color: '#475569',
+              display: 'flex',
+              gap: '0.5rem',
+              alignItems: 'flex-start',
+            }}
+          >
+            <i className="fas fa-fingerprint" style={{ color: 'var(--bpn-navy, #0f2942)', marginTop: '2px' }}></i>
+            <span>
+              Absensi diverifikasi dengan <strong>sidik jari perangkat</strong>. Setelah masuk,
+              daftarkan sidik jari sekali lalu absen cukup dengan sensor sidik jari.
+            </span>
+          </div>
 
           <div style={{ textAlign: 'center', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #e2e8f0' }}>
             <button className="btn btn-danger btn-sm" onClick={() => router.push('/')}>
@@ -454,14 +540,12 @@ export default function MagangPage() {
                   </div>
 
                   {statusMasuk === 'hadir' && (
-                    <button
-                      className="btn btn-success btn-full"
-                      style={{ padding: '0.85rem', fontWeight: 700 }}
-                      onClick={handleKirimKehadiran}
-                      disabled={loading}
-                    >
-                      <i className="fas fa-sign-in-alt"></i> {loading ? 'Memproses...' : 'Absen Masuk Sekarang'}
-                    </button>
+                    <FingerprintAttendance
+                      nis={siswaData.nis}
+                      absenHariIni={absenHariIni}
+                      onChanged={() => fetchAbsensiData(siswaData.id)}
+                      onSuccess={setPesanSukses}
+                    />
                   )}
 
                   {['sakit', 'izin'].includes(statusMasuk) && (
@@ -515,14 +599,12 @@ export default function MagangPage() {
               {/* 2. SUDAH ABSEN HADIR, TAPI BELUM ABSEN PULANG */}
               {sudahMasuk && !sudahPulang && !statusIzinSakit && (
                 <div style={{ marginTop: '0.5rem' }}>
-                  <button
-                    className="btn btn-danger btn-full"
-                    style={{ padding: '0.85rem', fontWeight: 700 }}
-                    onClick={triggerAbsenPulang}
-                    disabled={loading}
-                  >
-                    <i className="fas fa-sign-out-alt"></i> {loading ? 'Memproses...' : 'Absen Pulang'}
-                  </button>
+                  <FingerprintAttendance
+                    nis={siswaData.nis}
+                    absenHariIni={absenHariIni}
+                    onChanged={() => fetchAbsensiData(siswaData.id)}
+                    onSuccess={setPesanSukses}
+                  />
                 </div>
               )}
 
@@ -542,52 +624,8 @@ export default function MagangPage() {
                 </div>
               )}
 
-              {/* Form alasan pulang cepat */}
-              {showAlasanModal && (
-                <div
-                  style={{
-                    marginTop: '1.25rem',
-                    background: '#fffbeb',
-                    border: '1px solid #f59e0b',
-                    borderRadius: '12px',
-                    padding: '1rem',
-                  }}
-                >
-                  <h4 style={{ color: '#b45309', fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.4rem' }}>
-                    <i className="fas fa-exclamation-triangle"></i> Konfirmasi Pulang Sebelum Jam 16:00
-                  </h4>
-                  <p style={{ fontSize: '0.8rem', color: '#78350f', lineHeight: 1.5, marginBottom: '0.75rem' }}>
-                    Anda melakukan absen pulang sebelum pukul 16.00 WIB. Wajib mencantumkan alasan yang valid untuk
-                    ditinjau oleh Admin.
-                  </p>
-                  <textarea
-                    rows={3}
-                    value={alasanText}
-                    onChange={(e) => setAlasanText(e.target.value)}
-                    placeholder="Tuliskan alasan izin pulang cepat di sini..."
-                    style={{ marginBottom: '0.75rem' }}
-                  />
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      style={{ flex: 1 }}
-                      disabled={loading}
-                      onClick={() => {
-                        if (!alasanText.trim()) {
-                          alert('Alasan wajib diisi!');
-                          return;
-                        }
-                        processAbsenPulang(alasanText.trim());
-                      }}
-                    >
-                      Kirim Permohonan
-                    </button>
-                    <button className="btn btn-outline btn-sm" onClick={() => setShowAlasanModal(false)}>
-                      Batal
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Form alasan pulang cepat ditangani oleh FingerprintAttendance */}
+
             </div>
           </div>
 

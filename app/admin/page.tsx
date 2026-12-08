@@ -167,6 +167,7 @@ export default function AdminPage() {
   const [sekolahList, setSekolahList] = useState<any[]>([]);
   const [siswaList, setSiswaList] = useState<any[]>([]);
   const [absensiList, setAbsensiList] = useState<any[]>([]);
+  const [kredensialList, setKredensialList] = useState<any[]>([]);
   const [todayDate, setTodayDate] = useState('');
 
   // State Form Input
@@ -246,7 +247,7 @@ export default function AdminPage() {
 
   // Data diambil terpisah lalu digabung di sisi klien
   const fetchAllData = async () => {
-    const [sek, sis, abs] = await Promise.all([
+    const [sek, sis, abs, kred] = await Promise.all([
       supabase.from('sekolah').select('*').order('nama', { ascending: true }),
       supabase.from('siswa').select('*').order('nama', { ascending: true }),
       supabase
@@ -254,6 +255,9 @@ export default function AdminPage() {
         .select('*')
         .order('tanggal', { ascending: false })
         .range(0, 4999),
+      supabase
+        .from('webauthn_credentials')
+        .select('id, siswa_id, credential_id, device_type, created_at, last_used_at'),
     ]);
 
     const err = sek.error || sis.error || abs.error;
@@ -262,6 +266,8 @@ export default function AdminPage() {
     setSekolahList(sek.data || []);
     setSiswaList(sis.data || []);
     setAbsensiList(abs.data || []);
+    // Tabel sidik jari mungkin belum dibuat; jangan sampai memblokir panel admin.
+    setKredensialList(kred.error ? [] : kred.data || []);
   };
 
   // ---------- Data turunan ----------
@@ -274,6 +280,15 @@ export default function AdminPage() {
     () => Object.fromEntries(siswaList.map((s) => [s.id, s])),
     [siswaList]
   );
+
+  const kredensialMap = useMemo(() => {
+    const map: Record<number, any[]> = {};
+    for (const k of kredensialList) {
+      const key = Number(k.siswa_id);
+      (map[key] ||= []).push(k);
+    }
+    return map;
+  }, [kredensialList]);
 
   const absensiFull = useMemo(
     () =>
@@ -462,6 +477,27 @@ export default function AdminPage() {
 
     if (error) alert('Gagal memperbarui peserta: ' + error.message);
     else fetchAllData();
+  };
+
+  const handleResetSidikJari = async (s: any) => {
+    if (
+      !confirm(
+        `Hapus data sidik jari peserta ${s.nama}? Peserta harus mendaftar ulang di perangkatnya.`
+      )
+    ) {
+      return;
+    }
+
+    const { error } = await supabase
+      .from('webauthn_credentials')
+      .delete()
+      .eq('siswa_id', s.id);
+
+    if (error) {
+      alert('Gagal menghapus data sidik jari: ' + error.message);
+    } else {
+      fetchAllData();
+    }
   };
 
   // Admin menyetujui atau menolak pulang cepat
@@ -1141,6 +1177,7 @@ export default function AdminPage() {
                     <th>ID Absen</th>
                     <th>Asal Instansi</th>
                     <th>Kontak WA</th>
+                    <th>Sidik Jari</th>
                     <th>Status</th>
                     <th>Tindakan</th>
                   </tr>
@@ -1149,7 +1186,7 @@ export default function AdminPage() {
                 <tbody>
                   {pesertaRows.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="text-center">
+                      <td colSpan={7} className="text-center">
                         Tidak ada peserta yang cocok dengan filter ini
                       </td>
                     </tr>
@@ -1173,6 +1210,23 @@ export default function AdminPage() {
                         </td>
                         <td>{sekolahMap[s.id_sekolah]?.nama || '-'}</td>
                         <td style={nowrap}>{sensorTelp(s.no_telp)}</td>
+                        <td style={nowrap}>
+                          {(kredensialMap[s.id]?.length || 0) > 0 ? (
+                            <span className="badge badge-success">
+                              <i className="fas fa-fingerprint"></i> Terdaftar
+                              {kredensialMap[s.id].length > 1
+                                ? ` (${kredensialMap[s.id].length})`
+                                : ''}
+                            </span>
+                          ) : (
+                            <span
+                              className="badge"
+                              style={{ background: '#e2e8f0', color: '#475569' }}
+                            >
+                              Belum
+                            </span>
+                          )}
+                        </td>
                         <td>
                           {s.aktif ? (
                             <span className="badge badge-success">
@@ -1185,19 +1239,30 @@ export default function AdminPage() {
                           )}
                         </td>
                         <td style={nowrap}>
-                          <button
-                            className={`btn btn-sm ${
-                              s.aktif ? 'btn-danger' : 'btn-primary'
-                            }`}
-                            onClick={() => handleToggleSiswa(s)}
-                          >
-                            <i
-                              className={`fas ${
-                                s.aktif ? 'fa-user-times' : 'fa-user-check'
+                          <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+                            <button
+                              className={`btn btn-sm ${
+                                s.aktif ? 'btn-danger' : 'btn-primary'
                               }`}
-                            ></i>{' '}
-                            {s.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                          </button>
+                              onClick={() => handleToggleSiswa(s)}
+                            >
+                              <i
+                                className={`fas ${
+                                  s.aktif ? 'fa-user-times' : 'fa-user-check'
+                                }`}
+                              ></i>{' '}
+                              {s.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            {(kredensialMap[s.id]?.length || 0) > 0 && (
+                              <button
+                                className="btn btn-outline btn-sm"
+                                onClick={() => handleResetSidikJari(s)}
+                                title="Hapus pendaftaran sidik jari peserta"
+                              >
+                                <i className="fas fa-fingerprint"></i> Reset
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))

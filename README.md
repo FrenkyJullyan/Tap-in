@@ -71,6 +71,10 @@ SUPABASE_SERVICE_ROLE_KEY=sb_secret_xxx
 WEBAUTHN_RP_ID=localhost
 WEBAUTHN_ORIGIN=http://localhost:3000
 WEBAUTHN_CHALLENGE_SECRET=ganti-dengan-string-acak-panjang
+
+# Batasi akses hanya dari jaringan kantor (lihat bagian di bawah):
+OFFICE_ONLY=false
+OFFICE_ALLOWED_IPS=103.20.30.40,103.20.30.0/24
 ```
 
 - `WEBAUTHN_RP_ID` = domain tanpa `https://` (mis. `tap-in.vercel.app`).
@@ -118,8 +122,10 @@ app/
     authenticate/verify/route.ts    # verifikasi + catat absensi
   magang/page.tsx                   # portal peserta (absensi sidik jari)
   admin/page.tsx                    # panel admin + status/reset sidik jari
+  akses/page.tsx                    # halaman "Akses Dibatasi" (luar kantor)
 components/
   fingerprint-attendance.tsx        # UI daftar & scan sidik jari
+proxy.ts                            # pembatas akses berbasis IP kantor
 lib/
   webauthn.ts                       # konfigurasi RP, cookie challenge, HMAC
   attendance.ts                     # logika masuk/pulang (WIB)
@@ -128,6 +134,60 @@ lib/
 supabase/
   fingerprint.sql                   # migrasi tabel sidik jari
 ```
+
+## Batasan Akses Jaringan Kantor
+
+Aplikasi bisa dibatasi agar **hanya dapat dibuka dari jaringan kantor** menggunakan
+pemeriksaan **IP publik**. Implementasinya ada di `proxy.ts` (di Next.js 16,
+`middleware` sudah diganti nama menjadi `proxy`).
+
+### Cara mengaktifkan
+
+Set environment variable di hosting:
+
+```env
+OFFICE_ONLY=true
+OFFICE_ALLOWED_IPS=103.20.30.40
+```
+
+- `OFFICE_ONLY=true` → pembatasan aktif. Kalau tidak diisi / `false`, semua bisa akses.
+- `OFFICE_ALLOWED_IPS` → daftar IP publik kantor, pisahkan dengan koma.
+  Mendukung IP tunggal dan CIDR IPv4, misalnya:
+  `OFFICE_ALLOWED_IPS=103.20.30.40,103.20.30.0/24`
+- Tambahkan `127.0.0.1` bila perlu menguji dari server itu sendiri.
+
+### Cara mengetahui IP publik kantor
+
+1. Set `OFFICE_ONLY=true` dengan `OFFICE_ALLOWED_IPS` kosong, lalu deploy.
+2. Dari Wi-Fi kantor, buka domain aplikasi. Akan muncul halaman **Akses Dibatasi**
+   yang menampilkan **IP publik kantor** Anda.
+3. Salin IP tersebut ke `OFFICE_ALLOWED_IPS`, simpan, lalu **redeploy**.
+4. Pastikan juga IP cadangan (mis. link internet backup kantor) ikut didaftarkan.
+
+### Perilaku
+
+| Kondisi | Hasil |
+| --- | --- |
+| IP diizinkan | Aplikasi normal |
+| IP di luar daftar | Dialihkan ke `/akses` (menampilkan IP pengguna) |
+| `/akses` | Selalu bisa dibuka, termasuk dari luar kantor |
+| Aset statis (`_next/static`, gambar, CSS) | Tidak diperiksa |
+| Development (`next dev`) dari localhost | Selalu diizinkan |
+
+### Catatan penting
+
+- Deteksi memakai header IP dari platform hosting (`cf-connecting-ip`,
+  `x-real-ip`, `x-forwarded-for`, `x-vercel-forwarded-for`, dll). Di Vercel/Cloudflare
+  header ini diisi otomatis dan tidak bisa dipalsukan pengguna. Di VPS/Nginx,
+  pastikan `X-Real-IP`/`X-Forwarded-For` diisi oleh reverse proxy.
+- Semua perangkat di Wi-Fi kantor biasanya berbagi **satu IP publik**, jadi cukup
+  daftarkan IP kantor saja — tidak perlu IP tiap laptop/HP.
+- Peserta yang memakai **data seluler** atau **VPN pribadi** akan dianggap di luar
+  kantor dan tidak bisa absen. Arahkan mereka ke Wi-Fi kantor.
+- Ini bukan pengamanan mutlak: IP bisa berubah (ISP dinamis) dan bisa disalahgunakan
+  lewat VPN. Untuk keamanan lebih kuat, gabungkan dengan login admin dan HTTPS.
+- WebAuthn/sidik jari tetap mewajibkan **HTTPS** atau `localhost`, meskipun diakses
+  dari jaringan kantor. Jadi gunakan domain HTTPS, bukan `http://192.168.x.x`.
 
 ## Integrasi Mesin Absensi Fisik
 

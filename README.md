@@ -72,10 +72,6 @@ SUPABASE_SERVICE_ROLE_KEY=sb_secret_xxx
 WEBAUTHN_RP_ID=localhost
 WEBAUTHN_ORIGIN=http://localhost:3000
 WEBAUTHN_CHALLENGE_SECRET=ganti-dengan-string-acak-panjang
-
-# Batasi akses hanya dari jaringan kantor (lihat bagian di bawah):
-OFFICE_ONLY=false
-OFFICE_ALLOWED_IPS=103.20.30.40,103.20.30.0/24
 ```
 
 - `WEBAUTHN_RP_ID` = domain tanpa `https://` (mis. `tap-in.vercel.app`).
@@ -124,11 +120,8 @@ app/
   api/lokasi/route.ts               # info publik status geofence
   magang/page.tsx                   # portal peserta (absensi sidik jari)
   admin/page.tsx                    # panel admin + status sidik jari + lokasi kantor
-  akses/page.tsx                    # halaman "Akses Dibatasi" (luar kantor)
 components/
   fingerprint-attendance.tsx        # UI daftar & scan sidik jari + cek lokasi
-netlify/
-  edge-functions/office-only.ts     # pembatas akses berbasis IP kantor
 lib/
   geofence.ts                       # cek jarak ke titik kantor (Haversine)
   webauthn.ts                       # konfigurasi RP, cookie challenge, HMAC
@@ -174,71 +167,7 @@ lokasi dicek otomatis di belakang layar.
 - Fake GPS / mock location masih bisa mengakali pengecekan ini. Karena itu
   `lokasi_jarak_m` dan `lokasi_akurasi_m` ikut disimpan supaya admin bisa meninjau
   keanehan (mis. akurasi 5 m padahal di dalam gedung).
-- Fitur ini **tidak mengunci seluruh situs**, hanya mengesahkan absensi. Untuk
-  mengunci seluruh akses situs, gunakan bagian *Batasan Akses Jaringan Kantor*.
-
-## Batasan Akses Jaringan Kantor
-
-Aplikasi bisa dibatasi agar **hanya dapat dibuka dari jaringan kantor** menggunakan
-pemeriksaan **IP publik**. Implementasinya ada di `netlify/edge-functions/office-only.ts`
-(Netlify Edge Function).
-
-> Kenapa bukan `middleware.ts` / `proxy.ts`? Next.js 16 menjalankan keduanya di
-> runtime Node.js, dan sampai sekarang `@netlify/plugin-nextjs` masih punya bug
-> packaging untuk middleware Node.js. Edge Function Netlify berjalan di luar
-> runtime Next.js, jadi aman untuk build Netlify.
-
-### Cara mengaktifkan
-
-Set environment variable di hosting:
-
-```env
-OFFICE_ONLY=true
-OFFICE_ALLOWED_IPS=103.20.30.40
-```
-
-- `OFFICE_ONLY=true` → pembatasan aktif. Kalau tidak diisi / `false`, semua bisa akses.
-- `OFFICE_ALLOWED_IPS` → daftar IP publik kantor, pisahkan dengan koma.
-  Mendukung IP tunggal dan CIDR IPv4, misalnya:
-  `OFFICE_ALLOWED_IPS=103.20.30.40,103.20.30.0/24`
-- Tambahkan `127.0.0.1` bila perlu menguji dari server itu sendiri.
-
-### Cara mengetahui IP publik kantor
-
-1. Set `OFFICE_ONLY=true` dengan `OFFICE_ALLOWED_IPS` kosong, lalu deploy.
-2. Dari Wi-Fi kantor, buka domain aplikasi. Akan muncul halaman **Akses Dibatasi**
-   yang menampilkan **IP publik kantor** Anda.
-3. Salin IP tersebut ke `OFFICE_ALLOWED_IPS`, simpan, lalu **redeploy**.
-4. Pastikan juga IP cadangan (mis. link internet backup kantor) ikut didaftarkan.
-
-### Perilaku
-
-| Kondisi | Hasil |
-| --- | --- |
-| IP diizinkan | Aplikasi normal |
-| IP di luar daftar | Dialihkan ke `/akses` (menampilkan IP pengguna) |
-| `/akses` | Selalu bisa dibuka, termasuk dari luar kantor |
-| Aset statis (`_next/static`, gambar, CSS) | Tidak diperiksa |
-| Development (`next dev`) | Tidak diperiksa (Edge Function tidak jalan) |
-| `npx netlify dev` | Diperiksa (Edge Function jalan) |
-
-### Catatan penting
-
-- IP klien diambil dari `context.ip` milik Netlify Edge Functions, jadi tidak bisa
-  dipalsukan lewat header `X-Forwarded-For`.
-- Di Netlify, pastikan environment variable `OFFICE_ONLY` dan `OFFICE_ALLOWED_IPS`
-  tersedia untuk **semua scope** (atau minimal scope **Functions**), karena Edge
-  Function membacanya saat runtime.
-- Untuk mencoba secara lokal, jalankan `npx netlify dev` (bukan `npm run dev`),
-  karena `next dev` tidak menjalankan Edge Function.
-- Semua perangkat di Wi-Fi kantor biasanya berbagi **satu IP publik**, jadi cukup
-  daftarkan IP kantor saja — tidak perlu IP tiap laptop/HP.
-- Peserta yang memakai **data seluler** atau **VPN pribadi** akan dianggap di luar
-  kantor dan tidak bisa absen. Arahkan mereka ke Wi-Fi kantor.
-- Ini bukan pengamanan mutlak: IP bisa berubah (ISP dinamis) dan bisa disalahgunakan
-  lewat VPN. Untuk keamanan lebih kuat, gabungkan dengan login admin dan HTTPS.
-- WebAuthn/sidik jari tetap mewajibkan **HTTPS** atau `localhost`, meskipun diakses
-  dari jaringan kantor. Jadi gunakan domain HTTPS, bukan `http://192.168.x.x`.
+- Fitur ini **tidak mengunci seluruh situs**, hanya mengesahkan absensi.
 
 ## Integrasi Mesin Absensi Fisik
 

@@ -32,8 +32,11 @@ export default function Home() {
         <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--bpn-navy, #0f2a4a)', marginBottom: '0.25rem' }}>
           Tap-in ATR/BPN
         </h1>
-        <p style={{ fontSize: '0.88rem', color: '#64748b', marginBottom: '1.75rem' }}>
+        <p style={{ fontSize: '0.88rem', color: '#64748b', marginBottom: '0.35rem' }}>
           Kantor Pertanahan Kabupaten Subang
+        </p>
+        <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '1.5rem' }}>
+          <i className="fas fa-fingerprint"></i> Absensi dengan verifikasi sidik jari
         </p>
 
         <p style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.75rem' }}>

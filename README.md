@@ -18,7 +18,8 @@ Dibangun dengan **Next.js 16 (App Router)**, **Supabase**, dan **verifikasi sidi
   - **Keterlambatan otomatis** untuk absen masuk setelah pukul 08.00 WIB.
   - Status sidik jari per peserta + tombol **Reset** sidik jari.
   - Verifikasi pulang cepat dan export CSV.
-- Rekap laporan (`/rekap`).
+- Rekap laporan (`/rekap`) — khusus admin, dengan filter, keterlambatan,
+  lokasi absen, dan export CSV.
 
 ## Cara Kerja Sidik Jari
 
@@ -52,12 +53,16 @@ Buka **Supabase Dashboard → SQL Editor**, lalu jalankan isi file:
 
 ```
 supabase/fingerprint.sql
+supabase/lokasi-kantor.sql
+supabase/perbaikan-absensi.sql
 ```
 
-File ini membuat:
+File-file ini membuat:
 
 - tabel `webauthn_credentials` (kredensial sidik jari per peserta),
 - kolom `absensi.sumber` (`manual` / `sidik_jari`),
+- tabel `pengaturan` + kolom lokasi pada `absensi` (geofence),
+- index unik `(siswa_id, tanggal)` agar tidak ada absensi ganda,
 - index dan policy RLS yang dibutuhkan.
 
 ### 3. Atur environment
@@ -101,8 +106,9 @@ Buka `http://localhost:3000`.
 2. Peserta membuka `/magang`. Untuk pertama kali, masukkan ID Absensi.
 3. Peserta menekan **Daftarkan Sidik Jari di Perangkat Ini**, lalu memindai sidik jari.
 4. Berikutnya peserta bisa langsung **Masuk dengan Sidik Jari** dari layar login.
-5. Untuk absen, peserta menekan tombol sidik jari → sensor perangkat terbuka → absensi tercatat.
-6. Admin dapat memantau status sidik jari dan mereset pendaftaran di tab Peserta.
+5. Untuk absen masuk, peserta menekan tombol sidik jari → sensor perangkat terbuka → absensi tercatat.
+6. Saat pulang, buka `/magang` → muncul bagian **Sekarang: Absen Pulang** → tekan tombol sidik jari lagi. Jika pulang sebelum 16.00 WIB, isi alasan lebih dulu.
+7. Admin dapat memantau status sidik jari dan mereset pendaftaran di tab Peserta.
 
 Pendaftaran sidik jari terikat ke perangkat yang dipakai saat mendaftar. Jika peserta
 berganti perangkat, lakukan **Daftarkan perangkat lain** (bisa lebih dari satu perangkat).
@@ -121,10 +127,12 @@ app/
   api/lokasi/route.ts               # info publik status geofence
   magang/page.tsx                   # portal peserta (absensi sidik jari)
   admin/page.tsx                    # panel admin + status sidik jari + lokasi kantor
+  rekap/page.tsx                    # rekap laporan (khusus admin)
 components/
   fingerprint-attendance.tsx        # UI daftar & scan sidik jari + cek lokasi
 lib/
   geofence.ts                       # cek jarak ke titik kantor (Haversine)
+  kehadiran.ts                      # WIB, keterlambatan, batas jam
   webauthn.ts                       # konfigurasi RP, cookie challenge, HMAC
   attendance.ts                     # logika masuk/pulang (WIB)
   siswaServer.ts                    # pencarian peserta by NIS
@@ -132,7 +140,22 @@ lib/
 supabase/
   fingerprint.sql                   # migrasi tabel sidik jari
   lokasi-kantor.sql                 # migrasi lokasi kantor (geofence)
+  perbaikan-absensi.sql             # index unik absensi per peserta per hari
 ```
+
+## Absen Masuk & Pulang
+
+1. **Absen masuk** dilakukan sekali per hari. Setelah jam masuk tercatat, tombol
+   sidik jari otomatis berubah menjadi **Absen Pulang**.
+2. **Absen pulang** dilakukan dengan menekan tombol sidik jari lagi di portal.
+3. Jika pulang **sebelum 16.00 WIB**, peserta wajib menulis alasan. Form alasan
+   muncul otomatis dan halaman menggulir ke form tersebut. Statusnya menjadi
+   *Menunggu ACC Admin* sampai disetujui/ditolak di panel admin.
+4. Setelah pulang tercatat, portal menampilkan **"Absensi hari ini sudah lengkap"**.
+
+Jam dan tanggal absensi selalu memakai **Asia/Jakarta (WIB)**, dihitung di server,
+jadi tidak terpengaruh timezone HP peserta. Halaman klien juga memakai WIB agar
+tampilan dan aturan 16.00 konsisten.
 
 ## Pembatasan Lokasi Absensi (GPS / Geofence)
 
@@ -154,6 +177,7 @@ lokasi dicek otomatis di belakang layar.
 | Kondisi | Hasil |
 | --- | --- |
 | Admin belum mengatur lokasi | Pengecekan dilewati (semua bisa absen) |
+| Tabel `pengaturan` belum dibuat / gagal dibaca | Pengecekan dilewati, absensi tetap jalan |
 | Peserta di dalam radius | Absen lanjut normal |
 | Peserta di luar radius | Ditolak + info jarak (mis. "± 1.240 m dari titik kantor") |
 | GPS mati / izin lokasi ditolak | Absen ditolak + panduan mengaktifkan lokasi |

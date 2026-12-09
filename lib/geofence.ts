@@ -54,10 +54,15 @@ export async function getLokasiKantor(
 
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
+  const radius = Number(data.radius_m);
+
   return {
     lat,
     lng,
-    radius: Number(data.radius_m) > 0 ? Number(data.radius_m) : 250,
+    radius:
+      Number.isFinite(radius) && radius >= 20
+        ? Math.min(radius, 5000)
+        : 250,
   };
 }
 
@@ -102,7 +107,19 @@ export async function cekLokasiAbsen(
   db: SupabaseClient,
   lokasiInput: unknown
 ): Promise<HasilCekLokasi> {
-  const kantor = await getLokasiKantor(db);
+  let kantor: LokasiKantor | null = null;
+
+  try {
+    kantor = await getLokasiKantor(db);
+  } catch (error) {
+    // Tabel/pengaturan belum siap jangan sampai memblokir seluruh absensi.
+    // Lebih baik pengecekan dilewati daripada peserta tidak bisa absen.
+    console.error(
+      'Gagal membaca pengaturan lokasi kantor, pengecekan lokasi dilewati:',
+      error
+    );
+    return { ok: true, jarak: null, akurasi: null };
+  }
 
   if (!kantor) {
     return { ok: true, jarak: null, akurasi: null };

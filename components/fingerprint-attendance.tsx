@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   browserSupportsWebAuthn,
   startAuthentication,
   startRegistration,
 } from '@simplewebauthn/browser';
 import { webauthnErrorMessage } from '@/lib/webauthnClient';
+import { BATAS_JAM_PULANG, jamSekarangWib } from '@/lib/kehadiran';
 
 type Props = {
   nis: string;
@@ -82,12 +83,17 @@ export default function FingerprintAttendance({
   const [alasan, setAlasan] = useState('');
   const [lokasiAktif, setLokasiAktif] = useState(false);
   const [radiusLokasi, setRadiusLokasi] = useState<number | null>(null);
+  const [wajibAlasan, setWajibAlasan] = useState(false);
+  const reasonRef = useRef<HTMLDivElement | null>(null);
 
   const sudahMasuk = !!absenHariIni?.jam_masuk;
   const sudahPulang = !!absenHariIni?.jam_pulang;
   const izinSakit =
     !!absenHariIni &&
     ['izin', 'sakit'].includes(String(absenHariIni.status_masuk));
+  const jamMasuk = absenHariIni?.jam_masuk
+    ? String(absenHariIni.jam_masuk).replace(/\./g, ':')
+    : '';
 
   const mode: 'masuk' | 'pulang' | 'selesai' = !absenHariIni
     ? 'masuk'
@@ -95,7 +101,8 @@ export default function FingerprintAttendance({
       ? 'pulang'
       : 'selesai';
 
-  const refreshStatus = useCallback(async () => {    const res = await fetch(
+  const refreshStatus = useCallback(async () => {
+    const res = await fetch(
       `/api/webauthn/status?nis=${encodeURIComponent(nis)}`,
       { cache: 'no-store' }
     );
@@ -146,6 +153,25 @@ export default function FingerprintAttendance({
     return () => {
       alive = false;
     };
+  }, []);
+
+  // Pastikan form alasan terlihat (di HP sering muncul di bawah layar).
+  useEffect(() => {
+    if (!showReason) return;
+
+    const timer = window.setTimeout(() => {
+      reasonRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 50);
+
+    return () => window.clearTimeout(timer);
+  }, [showReason]);
+
+  // Aturan alasan hanya berlaku sebelum pukul 16.00 WIB.
+  useEffect(() => {
+    setWajibAlasan(jamSekarangWib() < BATAS_JAM_PULANG);
   }, []);
 
   const handleRegister = async () => {
@@ -283,7 +309,11 @@ export default function FingerprintAttendance({
   const handleVerifyClick = () => {
     if (mode === 'selesai') return;
 
-    if (mode === 'pulang' && new Date().getHours() < 16 && !alasan.trim()) {
+    if (
+      mode === 'pulang' &&
+      jamSekarangWib() < BATAS_JAM_PULANG &&
+      !alasan.trim()
+    ) {
       setShowReason(true);
       setFeedback({
         type: 'info',
@@ -411,6 +441,41 @@ export default function FingerprintAttendance({
         </div>
       ) : (
         <div style={{ textAlign: 'center' }}>
+          {mode === 'pulang' && (
+            <div
+              style={{
+                background: '#ecfdf5',
+                border: '1px solid #86efac',
+                borderRadius: 12,
+                padding: '0.75rem 0.9rem',
+                marginBottom: '0.9rem',
+                textAlign: 'left',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.6rem',
+              }}
+            >
+              <i
+                className="fas fa-right-from-bracket"
+                style={{ color: '#15803d', marginTop: '0.15rem' }}
+              ></i>
+              <div
+                style={{
+                  fontSize: '0.82rem',
+                  color: '#166534',
+                  lineHeight: 1.55,
+                }}
+              >
+                <strong>
+                  Sudah absen masuk{jamMasuk ? ` pukul ${jamMasuk}` : ''}.
+                </strong>{' '}
+                Sekarang tempelkan sidik jari untuk{' '}
+                <strong>absen pulang</strong>.
+                {wajibAlasan ? ' Pulang sebelum 16.00 WIB wajib mencantumkan alasan.' : ''}
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             className={`fingerprint-pad ${
@@ -475,6 +540,7 @@ export default function FingerprintAttendance({
 
       {showReason && (
         <div
+          ref={reasonRef}
           style={{
             marginTop: '1rem',
             background: '#fffbeb',

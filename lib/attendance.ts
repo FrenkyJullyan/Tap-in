@@ -1,29 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { hitungKeterlambatan } from './kehadiran';
-
-const TIMEZONE = 'Asia/Jakarta';
+import { BATAS_JAM_PULANG, hitungKeterlambatan, sekarangWib } from './kehadiran';
 
 /** Ambil tanggal & jam WIB saat ini (server-side, tidak bergantung timezone server). */
 export function getJakartaNow() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date());
-
-  const value = (type: string) =>
-    parts.find((p) => p.type === type)?.value ?? '00';
-
-  const tanggal = `${value('year')}-${value('month')}-${value('day')}`;
-  const jam = `${value('hour')}:${value('minute')}:${value('second')}`;
-  const hour = Number(value('hour'));
-
-  return { tanggal, jam, hour };
+  return sekarangWib();
 }
 
 export type AttendanceAction = 'masuk' | 'pulang' | 'lengkap' | 'izin_sakit' | 'butuh_alasan';
@@ -125,7 +105,7 @@ export async function processFingerprintAttendance(
 
   // 3. Sudah masuk, belum pulang -> pulang
   if (existing.jam_masuk && !existing.jam_pulang) {
-    const pulangCepat = now.hour < 16;
+    const pulangCepat = now.hour < BATAS_JAM_PULANG;
     const alasan = (alasanPulang || '').trim();
 
     if (pulangCepat && !alasan) {

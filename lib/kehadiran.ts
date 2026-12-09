@@ -1,6 +1,65 @@
 /** Jam masuk normal (WIB). Absen setelah jam ini dianggap terlambat. */
 export const BATAS_JAM_MASUK = '08:00';
 
+/** Batas jam pulang normal (WIB). Sebelum jam ini wajib mencantumkan alasan. */
+export const BATAS_JAM_PULANG = 16;
+
+const ZONA_WIB = 'Asia/Jakarta';
+
+export type WaktuWib = {
+  /** tanggal WIB, format YYYY-MM-DD */
+  tanggal: string;
+  /** jam WIB, format HH:MM:SS */
+  jam: string;
+  /** jam WIB (0-23) */
+  hour: number;
+};
+
+/**
+ * Waktu sekarang menurut WIB.
+ * Tidak bergantung pada timezone perangkat atau server, sehingga jam absen
+ * tetap benar walau HP peserta diset ke zona waktu lain.
+ */
+export function sekarangWib(): WaktuWib {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ZONA_WIB,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+
+  const ambil = (tipe: string) =>
+    parts.find((p) => p.type === tipe)?.value ?? '00';
+
+  return {
+    tanggal: `${ambil('year')}-${ambil('month')}-${ambil('day')}`,
+    jam: `${ambil('hour')}:${ambil('minute')}:${ambil('second')}`,
+    hour: Number(ambil('hour')),
+  };
+}
+
+/** Jam WIB sekarang (0-23). */
+export function jamSekarangWib() {
+  return sekarangWib().hour;
+}
+
+/** Tanggal WIB hari ini (YYYY-MM-DD). */
+export function tanggalSekarangWib() {
+  return sekarangWib().tanggal;
+}
+
+/** Tanggal WIB dengan offset hari, mis. -6 untuk tujuh hari terakhir. */
+export function tanggalWibOffset(offsetHari: number) {
+  const { tanggal } = sekarangWib();
+  const dasar = new Date(`${tanggal}T12:00:00+07:00`);
+  dasar.setUTCDate(dasar.getUTCDate() + offsetHari);
+  return dasar.toISOString().slice(0, 10);
+}
+
 export type Keterlambatan = {
   /** true bila jam masuk melewati batas */
   terlambat: boolean;

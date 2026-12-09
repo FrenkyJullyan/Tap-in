@@ -6,25 +6,20 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { hitungKeterlambatan } from '@/lib/kehadiran';
+import { hitungKeterlambatan, tanggalWibOffset } from '@/lib/kehadiran';
 
 // ---------- Helper ----------
-const pad = (n: number) => String(n).padStart(2, '0');
-
-const getTanggalLokal = (offsetHari = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetHari);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+const getTanggalLokal = (offsetHari = 0) => tanggalWibOffset(offsetHari);
 
 const fmtJam = (j?: string | null) => (j ? j.replace(/\./g, ':') : '-');
 
 const fmtTanggal = (t?: string | null) => {
   if (!t) return '-';
-  return new Date(t + 'T00:00:00').toLocaleDateString('id-ID', {
+  return new Date(t + 'T00:00:00+07:00').toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
+    timeZone: 'Asia/Jakarta',
   });
 };
 
@@ -869,6 +864,8 @@ export default function AdminPage() {
         'Instansi Asal',
         'Jam Masuk',
         'Keterlambatan',
+        'Sumber Absen',
+        'Jarak ke Kantor (m)',
         'Jam Pulang',
         'Status Kehadiran',
         'Status Pulang Cepat',
@@ -885,6 +882,8 @@ export default function AdminPage() {
         a.status_masuk === 'hadir'
           ? hitungKeterlambatan(a.jam_masuk).label
           : '-',
+        a.sumber === 'sidik_jari' ? 'Sidik Jari' : 'Manual',
+        a.lokasi_jarak_m != null ? Math.round(a.lokasi_jarak_m) : '-',
         fmtJam(a.jam_pulang),
         capitalize(a.status_masuk),
         a.status_pulang_cepat || '-',
@@ -1470,13 +1469,19 @@ export default function AdminPage() {
                 {rekapRows.length})
               </h3>
 
-              <button
-                className="btn btn-success btn-sm"
-                onClick={handleExportRekap}
-                disabled={rekapRows.length === 0}
-              >
-                <i className="fas fa-file-excel"></i> Export Data (CSV)
-              </button>
+              <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+                <Link href="/rekap" className="btn btn-outline btn-sm">
+                  <i className="fas fa-table-columns"></i> Halaman Rekap
+                </Link>
+
+                <button
+                  className="btn btn-success btn-sm"
+                  onClick={handleExportRekap}
+                  disabled={rekapRows.length === 0}
+                >
+                  <i className="fas fa-file-excel"></i> Export Data (CSV)
+                </button>
+              </div>
             </div>
 
             {/* Filter */}
@@ -1704,6 +1709,13 @@ export default function AdminPage() {
 
                         <td style={nowrap}>
                           <code>{fmtJam(a.jam_masuk)}</code>
+                          {a.sumber === 'sidik_jari' && (
+                            <i
+                              className="fas fa-fingerprint"
+                              title="Absen dengan sidik jari"
+                              style={{ color: '#0f766e', marginLeft: '0.4rem' }}
+                            ></i>
+                          )}
                         </td>
 
                         <td style={nowrap}>

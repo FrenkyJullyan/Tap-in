@@ -7,22 +7,9 @@ import FingerprintAttendance from '@/components/fingerprint-attendance';
 import { supabase } from '@/lib/supabase';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { webauthnErrorMessage } from '@/lib/webauthnClient';
-import { hitungKeterlambatan } from '@/lib/kehadiran';
+import { hitungKeterlambatan, sekarangWib } from '@/lib/kehadiran';
 
-// ---------- Helper waktu (waktu lokal perangkat, bukan UTC) ----------
-const pad = (n: number) => String(n).padStart(2, '0');
-
-const getTanggalLokal = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-
-const getJamLokal = () => {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-};
-
-// Data lama tersimpan dengan titik (10.56.18); tampilkan seragam dengan titik dua
+// ---------- Helper waktu (WIB, bukan timezone perangkat) ----------
 const fmtJam = (j?: string | null) => (j ? j.replace(/\./g, ':') : '-');
 
 const fmtTanggal = (t?: string | null) => {
@@ -74,13 +61,15 @@ export default function MagangPage() {
 
   useEffect(() => {
     const tick = () => {
-      setCurrentTime(getJamLokal());
+      const now = sekarangWib();
+      setCurrentTime(now.jam);
       setCurrentDate(
         new Date().toLocaleDateString('id-ID', {
           weekday: 'long',
           day: 'numeric',
           month: 'long',
           year: 'numeric',
+          timeZone: 'Asia/Jakarta',
         })
       );
     };
@@ -171,16 +160,24 @@ export default function MagangPage() {
   };
 
   const fetchAbsensiData = async (siswaId: number) => {
-    const today = getTanggalLokal();
+    const today = sekarangWib().tanggal;
 
-    const { data: absHariIni } = await supabase
+    const { data: absHariIni, error: absError } = await supabase
       .from('absensi')
       .select('*')
       .eq('siswa_id', siswaId)
       .eq('tanggal', today)
+      .order('id', { ascending: false })
+      .limit(1)
       .maybeSingle();
 
-    setAbsenHariIni(absHariIni);
+    if (absError) {
+      // Jangan kosongkan state lama kalau query gagal; lebih aman menampilkan
+      // data terakhir yang sudah diketahui.
+      console.error('Gagal memuat absensi hari ini:', absError.message);
+    } else {
+      setAbsenHariIni(absHariIni);
+    }
 
     const { data: riwPribadi } = await supabase
       .from('absensi')
@@ -214,11 +211,12 @@ export default function MagangPage() {
 
     setLoading(true);
     let dokumenPath: string | null = null;
+    const now = sekarangWib();
 
     try {
       if (isIzin && dokumenPerizinan) {
         const safeName = dokumenPerizinan.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        dokumenPath = `${siswaData.id}/${getTanggalLokal()}-${Date.now()}-${safeName}`;
+        dokumenPath = `${siswaData.id}/${now.tanggal}-${Date.now()}-${safeName}`;
         const { error: uploadError } = await supabase.storage
           .from('dokumen-perizinan')
           .upload(dokumenPath, dokumenPerizinan, { upsert: false, contentType: dokumenPerizinan.type });
@@ -230,8 +228,8 @@ export default function MagangPage() {
         {
           siswa_id: siswaData.id,
           sekolah_id: siswaData.id_sekolah,
-          tanggal: getTanggalLokal(),
-          jam_masuk: isIzin ? null : getJamLokal(),
+          tanggal: now.tanggal,
+          jam_masuk: isIzin ? null : now.jam,
           jam_pulang: null,
           status_masuk: statusMasuk,
           jenis_kehadiran: capitalize(statusMasuk),
@@ -608,6 +606,46 @@ export default function MagangPage() {
               {/* 2. SUDAH ABSEN HADIR, TAPI BELUM ABSEN PULANG */}
               {sudahMasuk && !sudahPulang && !statusIzinSakit && (
                 <div style={{ marginTop: '0.5rem' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.65rem',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      borderRadius: '12px',
+                      padding: '0.75rem 0.9rem',
+                      marginBottom: '0.35rem',
+                    }}
+                  >
+                    <i
+                      className="fas fa-right-from-bracket"
+                      style={{ color: '#1d4ed8', fontSize: '1.1rem' }}
+                    ></i>
+                    <div>
+                      <div
+                        style={{
+                          fontWeight: 800,
+                          color: '#1e3a8a',
+                          fontSize: '0.95rem',
+                        }}
+                      >
+                        Sekarang: Absen Pulang
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '0.78rem',
+                          color: '#1e40af',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        Absen masuk tercatat pukul{' '}
+                        {fmtJam(absenHariIni.jam_masuk)} WIB. Tempelkan sidik
+                        jari di bawah untuk mencatat jam pulang.
+                      </div>
+                    </div>
+                  </div>
+
                   <FingerprintAttendance
                     nis={siswaData.nis}
                     absenHariIni={absenHariIni}
